@@ -1,0 +1,15 @@
+[package]
+name = "commkit-diag-sae-j1979"
+version = "0.2.0"
+edition = "2024"
+license = "MIT"
+description = "OBD-II (SAE J1979) diagnostic services layer for commkit"
+repository = "https://github.com/commkit-rs/commkit-diag-sae-j1979"
+readme = "README.md"
+authors = ["Nick Daria <contact@nickdaria.com>"]
+categories = ["embedded", "no-std", "network-programming"]
+keywords = ["obd2", "j1979", "automotive", "diagnostics", "embedded"]
+
+[dependencies]
+commkit = { path = "../commkit", version = "0.2.0" }
+commkit-diag = { path = "../commkit-diag", version = "0.2.0" }
