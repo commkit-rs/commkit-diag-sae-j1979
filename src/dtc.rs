@@ -37,7 +37,10 @@ impl<'a> TroubleCodes<'a> {
     }
     pub fn codes(self) -> impl Iterator<Item = ObdDtc> + 'a {
         self.0[self.0.len() % 2..]
-            .chunks_exact(2)
-            .filter_map(|b| ObdDtc::from_bytes([b[0], b[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .copied()
+            .filter_map(ObdDtc::from_bytes)
     }
 }

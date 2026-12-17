@@ -21,6 +21,7 @@ pub use dtc::{ObdDtc, TroubleCodes};
 pub use encoding::Encoded;
 pub use exchange::{ObdExchange, ObdExchangeEvent, ObdOutcome, ObdResponse, ObdStartError};
 pub use message::{ObdKind, ObdMessage, ObdPayload, ObdPdu};
+pub use message::{ResponseEnvelope, classify_response};
 pub use nrc::ObdNrc;
 pub use parameter::{
     InfoRecords, MonitorResult, ObdValue, Parameter, ParameterName, Parameters, SupportedIds,

@@ -2,7 +2,7 @@ use crate::ObdEncodeFn;
 use crate::message::{ResponseEnvelope, classify_response};
 use crate::{ObdNrc, ObdService};
 use commkit::{Duration, Instant};
-use commkit_diag::Deadline;
+use commkit_diag::{Phase, Transaction};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ObdClientConfig {
@@ -34,15 +34,9 @@ pub enum ObdClientEvent<'a> {
     InvalidResponse { request_sid: u8 },
     Timeout { request_sid: u8 },
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct OutstandingRequest {
-    request_sid: u8,
-    deadline: Deadline<Instant>,
-    awaiting_tx: bool,
-}
 pub struct ObdClient {
     pub config: ObdClientConfig,
-    outstanding: Option<OutstandingRequest>,
+    pub(crate) outstanding: Option<Transaction>,
 }
 impl ObdClient {
     pub const fn new(config: ObdClientConfig) -> Self {
@@ -82,14 +76,17 @@ impl ObdClient {
         Ok(())
     }
     pub(crate) fn begin(&mut self, now: Instant, sid: u8) {
-        self.outstanding = Some(OutstandingRequest {
-            request_sid: sid,
-            deadline: Deadline::after(now, self.config.tx_timeout),
-            awaiting_tx: true,
-        });
+        self.outstanding = Some(Transaction::new(
+            sid,
+            (),
+            false,
+            now,
+            self.config.tx_timeout,
+        ));
     }
-    pub(crate) fn awaiting_tx(&self) -> bool {
-        self.outstanding.is_some_and(|r| r.awaiting_tx)
+    fn awaiting_tx(&self) -> bool {
+        self.outstanding
+            .is_some_and(|r| r.phase() == Phase::Transmitting)
     }
     /// Returns a terminal timeout if the completion arrived after the TX deadline.
     pub fn request_tx_done(&mut self, at: Instant) -> Option<ObdClientEvent<'static>> {
@@ -100,14 +97,13 @@ impl ObdClient {
             return Some(event);
         }
         if let Some(request) = self.outstanding.as_mut() {
-            request.awaiting_tx = false;
-            request.deadline = Deadline::after(at, self.config.p2_client);
+            request.transmitted(at, self.config.p2_client);
         }
         None
     }
-    pub(crate) fn timeout_event(&mut self, now: Instant) -> Option<ObdClientEvent<'static>> {
+    fn timeout_event(&mut self, now: Instant) -> Option<ObdClientEvent<'static>> {
         let request = self.outstanding?;
-        if !request.deadline.elapsed(now) {
+        if !request.expired(now) {
             return None;
         }
         self.cancel();
@@ -122,7 +118,7 @@ impl ObdClient {
         let Some(request) = self.outstanding else {
             return ObdClientEvent::Ignored;
         };
-        if request.awaiting_tx {
+        if request.phase() == Phase::Transmitting {
             return ObdClientEvent::Ignored;
         }
         self.handle_envelope(
@@ -140,7 +136,7 @@ impl ObdClient {
         match envelope {
             ResponseEnvelope::Negative(nrc) if nrc.is_response_pending() => {
                 if let Some(request) = self.outstanding.as_mut() {
-                    request.deadline = Deadline::after(now, self.config.p2_star_client);
+                    request.pending(now, self.config.p2_star_client);
                 }
                 ObdClientEvent::ResponsePending { request_sid: sid }
             }

@@ -87,41 +87,16 @@ impl<S: ObdService, M: PartialEq> ObdExchange<'_, '_, S, M> {
         matches: impl FnOnce(&S::Request<'_>, &S::Response<'a>) -> bool,
     ) -> Option<ObdExchangeEvent<'a, S::Response<'a>, M, C::Error>> {
         use ObdExchangeEvent as Event;
-        if !self.client.is_busy() {
-            return None;
-        }
-        if self.client.awaiting_tx() {
-            match channel.poll_transmit(now) {
-                Ok(Some(at)) => {
-                    if self.client.request_tx_done(at).is_some() {
-                        return Some(Event::Complete(Err(ExchangeError::TimedOut)));
-                    }
-                }
-                Ok(None) => {}
-                Err(error) => {
-                    self.client.cancel();
-                    return Some(Event::Complete(Err(ExchangeError::Transport(error))));
-                }
-            }
-        }
-        if self.client.timeout_event(now).is_some() {
-            return Some(Event::Complete(Err(ExchangeError::TimedOut)));
-        }
-        if self.client.awaiting_tx() {
-            return Some(Event::Waiting);
-        }
-        let message = match channel.poll_receive(rx) {
+        let tx = self.client.outstanding.as_mut()?;
+        let message = match tx.poll_channel(now, self.client.config.p2_client, channel, rx) {
             Ok(Some(message)) => message,
             Ok(None) => return Some(Event::Waiting),
             Err(error) => {
                 self.client.cancel();
-                return Some(Event::Complete(Err(ExchangeError::Transport(error))));
+                return Some(Event::Complete(Err(error)));
             }
         };
-        let Some(pdu) = rx.get(..message.len) else {
-            self.client.cancel();
-            return Some(Event::Complete(Err(ExchangeError::InvalidResponse)));
-        };
+        let pdu = message.pdu;
         let envelope = classify_response(S::SID, pdu);
         if message.metadata != self.expected || matches!(envelope, ResponseEnvelope::Unmatched) {
             return Some(Event::Unmatched {
